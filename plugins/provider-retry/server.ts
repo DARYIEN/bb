@@ -29,26 +29,44 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function parseFallbackProviders(value: string): string[] {
+function parseFallbackGroups(value: string): string[][] {
   let parsed: unknown;
   try {
     parsed = JSON.parse(value);
   } catch {
     return [];
   }
-  if (!Array.isArray(parsed) || parsed.length < 2 || parsed.length > 12) {
+  if (!Array.isArray(parsed) || parsed.length < 1 || parsed.length > 12) {
     return [];
   }
-  const providers = parsed.filter(
-    (entry): entry is string => typeof entry === "string" && entry.length > 0,
-  );
-  if (
-    providers.length !== parsed.length ||
-    new Set(providers).size !== providers.length
-  ) {
-    return [];
+  const allProviderIds = new Set<string>();
+  const groups: string[][] = [];
+  for (const value of parsed) {
+    if (!Array.isArray(value) || value.length < 2 || value.length > 12) {
+      return [];
+    }
+    const providerIds = value.filter(
+      (entry): entry is string =>
+        typeof entry === "string" && entry.trim().length > 0,
+    );
+    if (
+      providerIds.length !== value.length ||
+      new Set(providerIds).size !== providerIds.length ||
+      providerIds.some((providerId) => allProviderIds.has(providerId))
+    ) {
+      return [];
+    }
+    for (const providerId of providerIds) allProviderIds.add(providerId);
+    groups.push(providerIds);
   }
-  return providers;
+  return groups;
+}
+
+function fallbackGroupFor(
+  groups: readonly (readonly string[])[],
+  providerId: string,
+): readonly string[] | null {
+  return groups.find((group) => group.includes(providerId)) ?? null;
 }
 
 function parseFallbackProgress(value: unknown): ProviderFallbackProgress {
@@ -150,7 +168,7 @@ async function continueWithNextProvider(
   const isNewTurn =
     event.attemptNumber === 1 && saved.lastRequestId !== event.requestId;
   const visited = new Set(isNewTurn ? [] : saved.visitedProviderIds);
-  let currentProviderId = thread.providerId;
+  const currentProviderId = thread.providerId;
   visited.add(currentProviderId);
   const persistProgress = () =>
     bb.storage.kv.set(progressKey, {
@@ -187,7 +205,9 @@ async function continueWithNextProvider(
         options.models[0];
       const transcript = conversationLines(timeline.rows).join("\n\n");
       if (!model || transcript.length === 0) {
-        throw new Error("Target provider has no model or conversation context");
+        visited.delete(targetProviderId);
+        await persistProgress();
+        return { kind: "not-applicable" };
       }
       await bb.sdk.threads.experimental_retryWithProvider({
         threadId: thread.id,
@@ -203,8 +223,17 @@ async function continueWithNextProvider(
       bb.log.warn(
         `Provider fallback ${currentProviderId} -> ${targetProviderId} failed for ${thread.id}: ${String(error)}`,
       );
-      const refreshed = await bb.sdk.threads.get({ threadId: thread.id });
-      currentProviderId = refreshed.providerId;
+      try {
+        const refreshed = await bb.sdk.threads.get({ threadId: thread.id });
+        if (refreshed.providerId === targetProviderId) {
+          return { kind: "retried", providerId: targetProviderId };
+        }
+      } catch {
+        return { kind: "not-applicable" };
+      }
+      visited.delete(targetProviderId);
+      await persistProgress();
+      return { kind: "not-applicable" };
     }
   }
 }
@@ -243,11 +272,11 @@ export default async function plugin(bb: BbPluginApi) {
         "Continue rate-limited turns through the configured provider cycle in the same thread.",
       default: false,
     },
-    fallbackProviderIds: {
+    fallbackProviderGroups: {
       type: "string",
-      label: "Provider fallback cycle",
+      label: "Provider fallback groups",
       description:
-        'Ordered JSON array of provider IDs, for example ["codex","acp-antigravity-2","acp-antigravity-3","acp-codex-jarvis"]. Each provider is tried at most once per failed turn.',
+        'JSON array of independent ordered provider groups, for example [["codex","acp-codex-jarvis"],["acp-antigravity-2","acp-antigravity-3"]]. A group is used only when its target is available in the thread environment.',
       experimental_multiline: true,
       default: "[]",
     },
@@ -255,13 +284,13 @@ export default async function plugin(bb: BbPluginApi) {
   const initialSettings = await settings.get();
   let maximumWait = maximumWaitMs(initialSettings.maximumWait);
   let fallbackEnabled = initialSettings.fallbackEnabled;
-  let fallbackProviders = parseFallbackProviders(
-    initialSettings.fallbackProviderIds,
+  let fallbackGroups = parseFallbackGroups(
+    initialSettings.fallbackProviderGroups,
   );
   settings.onChange((next) => {
     maximumWait = maximumWaitMs(next.maximumWait);
     fallbackEnabled = next.fallbackEnabled;
-    fallbackProviders = parseFallbackProviders(next.fallbackProviderIds);
+    fallbackGroups = parseFallbackGroups(next.fallbackProviderGroups);
   });
 
   bb.events.on("thread.idle", async ({ thread }) => {
@@ -282,11 +311,12 @@ export default async function plugin(bb: BbPluginApi) {
   bb.events.on("turn.failed", async (event) => {
     if (fallbackEnabled && isRateLimitFailure(event)) {
       const thread = await bb.sdk.threads.get({ threadId: event.threadId });
-      if (fallbackProviders.includes(thread.providerId)) {
+      const fallbackGroup = fallbackGroupFor(fallbackGroups, thread.providerId);
+      if (fallbackGroup !== null) {
         const fallback = await continueWithNextProvider(
           bb,
           event,
-          fallbackProviders,
+          fallbackGroup,
         );
         if (fallback.kind === "retried") {
           await bb.storage.kv.set(`decision:${event.threadId}`, {

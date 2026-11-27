@@ -39,25 +39,24 @@ A turn gets at most four automatic retries. The `maximumWait` setting
 retry whose reset is farther away:
 `bb plugin config provider-retry set maximumWait "24 hours"`.
 
-The optional provider fallback is off by default. To enable the user's
-Codex/Gemini cycle, configure the ordered provider IDs and enable it:
+The optional provider fallback is off by default. Configure independent
+provider groups and enable fallback:
 
 ```sh
-bb plugin config provider-retry set fallbackProviderIds '["codex","acp-antigravity-2","acp-antigravity-3","acp-codex-jarvis"]'
+bb plugin config provider-retry set fallbackProviderGroups '[["codex","acp-codex-jarvis"],["acp-antigravity-2","acp-antigravity-3"]]'
 bb plugin config provider-retry set fallbackEnabled true
 ```
 
-This maps to Codex личный → Gemini Pro → Gemini Plus → Codex рабочий →
-Codex личный. `codex` is the user's personal Codex provider,
-`acp-antigravity-2` is Gemini Pro, `acp-antigravity-3` is Gemini Plus, and
-`acp-codex-jarvis` is Codex рабочий. Keep the IDs in sync with the provider
-catalog on the thread's environment. On a subscription rate limit the plugin
-tries the next configured provider in the same BB thread, including wrapping
-from the last entry to the first. Each provider is attempted at most once for
-that failed turn; a successful turn resets the cycle. The handoff includes
-visible user and assistant text, but not attachments, tool-private state, or a
-provider's private session. The new provider is told to inspect the shared
-workspace before repeating an operation.
+This creates two cycles: Codex личный (`codex`) ↔ Codex рабочий
+(`acp-codex-jarvis`), and Gemini Pro (`acp-antigravity-2`) ↔ Gemini Plus
+(`acp-antigravity-3`). On a subscription rate limit the plugin tries the other
+provider in that group in the same BB thread. A group is attempted only when
+its target provider is available in the thread environment; otherwise the
+plugin leaves the existing retry policy in control. Each provider is attempted
+at most once for that failed turn; a successful turn resets the cycle. The
+handoff includes visible user and assistant text, but not attachments,
+tool-private state, or a provider's private session. The new provider is told
+to inspect the shared workspace before repeating an operation.
 
 A pending retry is an ordinary durable queued row, shown on the thread's queue
 card with its reason and time, and survives restart. A thread keeps one
