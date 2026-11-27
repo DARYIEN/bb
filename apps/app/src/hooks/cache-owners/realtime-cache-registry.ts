@@ -432,6 +432,14 @@ export const REALTIME_THREAD_CHANGE_REGISTRY = {
       dirtyThreadStorageQueriesForThread,
     ],
   },
+  "provider-changed": {
+    flush: "immediate",
+    dirty: [
+      dirtyThreadListQueries,
+      dirtyThreadDetailQueries,
+      dirtyThreadDefaultExecutionOptionsQueries,
+    ],
+  },
   "read-state-changed": {
     flush: "debounced",
     dirty: [markThreadDetailQueryStale, dirtyActiveThreadListQueries],

@@ -396,8 +396,30 @@ export const retryTurnRequestSchema = z
     sendAt: z.number().int().nonnegative().nullable().default(null),
     /** Why the turn is being retried, shown verbatim on the queued row. */
     reason: queuedMessageWaitReasonSchema.default(DEFAULT_TURN_RETRY_REASON),
+    /** Start the retry in a different provider session after importing context. */
+    providerId: z.string().min(1).optional(),
+    model: z.string().min(1).optional(),
+    reasoningLevel: reasoningLevelSchema.optional(),
+    handoffContext: z.string().max(48_000).optional(),
   })
-  .strict();
+  .strict()
+  .superRefine((value, context) => {
+    if (value.providerId === undefined) return;
+    if (value.model === undefined) {
+      context.addIssue({
+        code: "custom",
+        message: "model is required for a provider handoff",
+        path: ["model"],
+      });
+    }
+    if (value.handoffContext === undefined) {
+      context.addIssue({
+        code: "custom",
+        message: "handoffContext is required for a provider handoff",
+        path: ["handoffContext"],
+      });
+    }
+  });
 export type RetryTurnRequest = z.infer<typeof retryTurnRequestSchema>;
 
 /**

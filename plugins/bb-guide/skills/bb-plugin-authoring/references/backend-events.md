@@ -85,6 +85,14 @@ verbatim, an accepted one is continued with a nudge. The next failure's
 is attempted now, still through the `message.dispatch` hook. Core allows one
 live retry per original turn and no ceiling beyond that — the cap is yours.
 
+`threads.experimental_retryWithProvider` starts a fresh provider session in the
+same BB thread. It requires a target `providerId`, target `model`, and visible
+conversation text in `handoffContext` (up to 48,000 characters). Core clears
+the old provider session while preserving the thread timeline and workspace,
+then starts the new provider with the imported context. Attachments and private
+provider session state are not transferred. Use this after a typed provider
+failure and cap each failed turn's provider attempts.
+
 The seven `thread.*` events carry `thread`, the same DTO
 `GET /api/v1/threads/:id` serves, and reach every loaded plugin regardless of
 sidebar visibility. `thread.active` fires when an applied lifecycle

@@ -25,6 +25,7 @@ export const THREAD_CHANGE_KINDS = [
   "pin-state-changed",
   "parent-changed",
   "environment-changed",
+  "provider-changed",
   "read-state-changed",
   "tabs-changed",
   "terminals-changed",

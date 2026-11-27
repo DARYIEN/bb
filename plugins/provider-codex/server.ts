@@ -29,7 +29,7 @@ export default function plugin(bb: BbPluginApi) {
 
   bb.providers.register({
     id: "codex",
-    displayName: "Codex",
+    displayName: "Codex личный",
     icon: "./icons/codex.svg",
     strings: {
       signInHint: "Run `codex` on the machine to sign in.",

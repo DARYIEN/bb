@@ -6261,3 +6261,16 @@ roots retain their manual order. Other sort modes retain their existing behavior
 Before stabilizing, confirm that durable status transitions are the right
 activity boundary for sidebar consumers, whether background activity should be
 represented separately, and whether the legacy-zero sentinel should remain.
+
+## `threads.experimental_retryWithProvider` (`@get-bb/plugin-sdk`)
+
+Starts a new provider session for a failed turn while preserving the BB thread
+ID, visible timeline, and ready workspace. It clears the previous provider
+session and imports caller-supplied visible conversation text; attachments,
+provider-private state, and hidden reasoning are not transferred. Core's
+provider-retry plugin is the first caller.
+
+Before stabilization, verify idempotency for concurrent failure events,
+provider/model availability before context clearing, transcript limits and
+attachments, and recovery when target session startup fails after the provider
+identity changes.

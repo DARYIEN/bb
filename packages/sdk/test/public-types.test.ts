@@ -413,6 +413,7 @@ type ExpectedThreadsKey =
   | "experimental_headState"
   | "experimental_backgroundTasks"
   | "experimental_regenerateTitle"
+  | "experimental_retryWithProvider"
   | "experimental_export"
   | "experimental_import"
   | "getPluginMetadata"

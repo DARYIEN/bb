@@ -1,7 +1,10 @@
 import {
+  getEnvironment,
   getFirstUnclaimedQueuedRetry,
   hasQueuedRetryOfTurnRequest,
+  getThread,
   updateQueuedThreadMessage,
+  updateThread,
   type QueuedThreadMessageRow,
 } from "@bb/db";
 import { permissionModeSchema } from "@bb/domain";
@@ -19,6 +22,8 @@ import type {
 import { ApiError } from "../../errors.js";
 import type { LoggedPendingInteractionWorkSessionDeps } from "../../types.js";
 import { emitPluginMessageQueued } from "../plugins/plugin-thread-events.js";
+import { requireBridgeLaunchForProviderId } from "../system/provider-bridge-launch.js";
+import { clearThreadContext } from "./thread-context-clear.js";
 import { attemptDispatch } from "./dispatch-attempt.js";
 import { toThreadQueuedMessage } from "./thread-queued-messages.js";
 import {
@@ -151,22 +156,99 @@ function retryInput(
  * legacy-recorded permission mode that the request schema no longer accepts
  * is the one field left to re-resolution.
  */
-function retryExecution(failed: FailedTurnRecord): {
+function retryExecution(
+  failed: FailedTurnRecord,
+  providerOverride?: { model: string; reasoningLevel?: string },
+): {
   model: string;
-  reasoningLevel: SendMessageRequest["reasoningLevel"];
-  serviceTier: SendMessageRequest["serviceTier"];
+  reasoningLevel?: SendMessageRequest["reasoningLevel"];
+  serviceTier?: SendMessageRequest["serviceTier"];
   permissionMode?: PermissionMode;
 } {
   const { execution } = failed.request;
-  const permissionMode = permissionModeSchema.safeParse(
-    execution.permissionMode,
-  ).data;
+  const permissionMode =
+    providerOverride === undefined
+      ? permissionModeSchema.safeParse(execution.permissionMode).data
+      : undefined;
+  const reasoningLevel = providerOverride
+    ? providerOverride.reasoningLevel
+    : execution.reasoningLevel;
   return {
-    model: execution.model,
-    reasoningLevel: execution.reasoningLevel,
-    serviceTier: execution.serviceTier,
+    model: providerOverride?.model ?? execution.model,
+    ...(reasoningLevel === undefined ? {} : { reasoningLevel }),
+    ...(providerOverride === undefined
+      ? { serviceTier: execution.serviceTier }
+      : {}),
     ...(permissionMode === undefined ? {} : { permissionMode }),
   };
+}
+
+async function switchProviderForRetry(
+  deps: TurnRetryDeps,
+  thread: Thread,
+  args: { providerId: string },
+): Promise<Thread> {
+  if (args.providerId === thread.providerId) {
+    throw new ApiError(
+      400,
+      "invalid_request",
+      "A provider handoff must target a different provider",
+    );
+  }
+  if (deps.providerRegistry.get(args.providerId) === null) {
+    throw new ApiError(
+      404,
+      "provider_not_found",
+      `Provider ${args.providerId} is not registered`,
+    );
+  }
+  requireBridgeLaunchForProviderId(deps, args.providerId);
+  if (thread.environmentId === null) {
+    throw new ApiError(
+      409,
+      "invalid_request",
+      "A provider handoff requires a thread environment",
+    );
+  }
+  const environment = getEnvironment(deps.db, thread.environmentId);
+  if (!environment || environment.status !== "ready") {
+    throw new ApiError(
+      409,
+      "invalid_request",
+      "A provider handoff requires a ready thread environment",
+    );
+  }
+  await clearThreadContext(deps, {
+    environment: { hostId: environment.hostId, id: environment.id },
+    thread,
+  });
+  const updated = updateThread(deps.db, deps.hub, thread.id, {
+    providerId: args.providerId,
+  });
+  if (updated === null) {
+    throw new ApiError(404, "thread_not_found", "Thread not found");
+  }
+  const refreshed = getThread(deps.db, thread.id);
+  if (refreshed === null) {
+    throw new ApiError(404, "thread_not_found", "Thread not found");
+  }
+  return refreshed;
+}
+
+function providerHandoffInput(context: string): PromptInput[] {
+  return [
+    {
+      type: "text",
+      text: [
+        "Continue this BB conversation using the imported visible conversation below.",
+        "The workspace is shared with the previous provider. Inspect its current state before repeating any operation.",
+        "",
+        context,
+      ].join("\n"),
+      mentions: [],
+      visibility: "agent-only",
+    },
+  ];
 }
 
 function moveWaitingRetry(
@@ -286,6 +368,31 @@ async function dispatchRetry(
   },
 ): Promise<RetryTurnResponse> {
   const { continuation, failed, request, thread } = args;
+  let providerOverride:
+    | {
+        handoffContext: string;
+        model: string;
+        providerId: string;
+        reasoningLevel?: string;
+      }
+    | undefined;
+  if (request.providerId !== undefined) {
+    if (request.handoffContext === undefined || request.model === undefined) {
+      throw new ApiError(
+        400,
+        "invalid_request",
+        "Provider handoff requires context and a target model",
+      );
+    }
+    providerOverride = {
+      handoffContext: request.handoffContext,
+      model: request.model,
+      providerId: request.providerId,
+      ...(request.reasoningLevel === undefined
+        ? {}
+        : { reasoningLevel: request.reasoningLevel }),
+    };
+  }
   const chain = retryChain(failed.request);
   const originalRequestId = chain.originalRequestId;
   const inFlightKey = `${thread.id}:${originalRequestId}`;
@@ -313,15 +420,33 @@ async function dispatchRetry(
   }
   retriesInFlight.add(inFlightKey);
   try {
+    let dispatchThread = thread;
+    if (providerOverride !== undefined) {
+      dispatchThread = await switchProviderForRetry(deps, thread, {
+        providerId: providerOverride.providerId,
+      });
+    }
     const attempt = chain.attemptNumber + 1;
     const outcome = await attemptDispatch(deps, {
-      thread,
+      thread: dispatchThread,
       payload: {
         // A retry never steers: it re-runs a turn, so a thread that is busy
         // again is something to wait behind rather than to interrupt.
         mode: "queue-if-active",
-        ...retryInput(deps, { continuation, threadId: thread.id, failed }),
-        ...retryExecution(failed),
+        ...(providerOverride === undefined
+          ? retryInput(deps, { continuation, threadId: thread.id, failed })
+          : { input: providerHandoffInput(providerOverride.handoffContext) }),
+        ...retryExecution(
+          failed,
+          providerOverride === undefined
+            ? undefined
+            : {
+                model: providerOverride.model,
+                ...(providerOverride.reasoningLevel === undefined
+                  ? {}
+                  : { reasoningLevel: providerOverride.reasoningLevel }),
+              },
+        ),
         ...(request.sendAt === null ? {} : { sendAt: request.sendAt }),
       },
       source: { kind: "inline" },

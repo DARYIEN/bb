@@ -1526,6 +1526,25 @@ that horizon:
 bb plugin config provider-retry set maximumWait "24 hours"
 ```
 
+The optional provider cycle is disabled until configured. It can move a
+subscription-rate-limited turn between providers without creating another BB
+thread. Configure the provider IDs in order, then enable it:
+
+```bash
+bb plugin config provider-retry set fallbackProviderIds '["codex","acp-antigravity-2","acp-antigravity-3","acp-codex-jarvis"]'
+bb plugin config provider-retry set fallbackEnabled true
+```
+
+For the account labels Codex личный → Gemini Pro → Gemini Plus → Codex
+рабочий → Codex личный, those IDs mean personal Codex, Gemini Pro, Gemini
+Plus, and work Codex respectively; the cycle wraps from its last ID to its
+first. Provider IDs must exist in the thread environment. Each provider is
+tried at most once for a failed turn; providers unavailable on that environment
+are skipped. Handoffs transfer visible conversation text but not attachments,
+private provider state, or the provider session. The plugin tells the next
+provider to inspect the shared workspace before repeating operations. See the
+`provider-retry` skill for limits and setup.
+
 Disable it with `bb plugin disable provider-retry`. See the `provider-retry`
 skill.
 

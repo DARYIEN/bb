@@ -1767,6 +1767,7 @@ export const SURFACE_GROUPS: SurfaceGroup[] = [
           "Use bb's own API from plugin server code. With this, a plugin can:",
         bullets: [
           "Create threads attributed to the plugin, send messages, and manage projects and machines",
+          "Retry a rate-limited turn on another provider while retaining its BB thread and workspace",
           "Run plugin updates and provider CLI installs in the background and follow them to the end",
           "Find plugin releases outside the saved version range and change the range to take one",
           "Retry failed environment cleanup with recover: true after inspecting processes using the workspace",
@@ -1814,6 +1815,7 @@ export const SURFACE_GROUPS: SurfaceGroup[] = [
           "PluginBbSdk.threads.experimental_listCascade",
           "PluginBbSdk.threads.experimental_regenerateTitle",
           "PluginBbSdk.threads.experimental_headState",
+          "PluginBbSdk.threads.experimental_retryWithProvider",
         ],
         firstParty: [
           "Account Pooler [Experimental]",
@@ -2005,7 +2007,12 @@ export const SURFACE_GROUPS: SurfaceGroup[] = [
           "Hosts that stack entries reveal one only after the entries above it are ready, holding the rest for at most 3 seconds behind a slow entry, which then appears in its place when it loads; a page waits for the lazy parts of the plugin that owns it. bb's own core contributions use the same helper.",
         ],
         apiSymbols: ["experimental_lazy", "ExperimentalLazyComponent"],
-        firstParty: ["Account Pooler [Experimental]", "Automations", "bb connect", "Git"],
+        firstParty: [
+          "Account Pooler [Experimental]",
+          "Automations",
+          "bb connect",
+          "Git",
+        ],
         experimental: true,
       },
       {

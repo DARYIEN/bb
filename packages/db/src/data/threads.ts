@@ -2071,6 +2071,7 @@ export function reorderPinnedThread({
 
 export interface UpdateThreadInput {
   environmentId?: string | null;
+  providerId?: string;
   sectionId?: string | null;
   lastReadAt?: number | null;
   parentThreadId?: string | null;
@@ -2114,6 +2115,9 @@ export function updateThread(
   ) {
     changes.push("environment-changed");
   }
+  if ("providerId" in input && input.providerId !== existing.providerId) {
+    changes.push("provider-changed");
+  }
 
   const set: Partial<typeof threads.$inferInsert> = { updatedAt: now };
   if ("title" in input) set.title = input.title;
@@ -2121,6 +2125,7 @@ export function updateThread(
     set.sectionId = input.sectionId;
   }
   if ("environmentId" in input) set.environmentId = input.environmentId;
+  if ("providerId" in input) set.providerId = input.providerId;
   if ("lastReadAt" in input) {
     set.lastReadAt = input.lastReadAt;
   }

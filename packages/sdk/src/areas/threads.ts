@@ -346,6 +346,13 @@ export interface ThreadRetryArgs {
   reason?: string;
 }
 
+export interface ThreadRetryWithProviderArgs extends ThreadRetryArgs {
+  providerId: string;
+  model: string;
+  reasoningLevel?: string;
+  handoffContext: string;
+}
+
 export interface ThreadActionArgs {
   signal?: AbortSignal;
   threadId: string;
@@ -781,6 +788,9 @@ export interface ThreadsArea {
     args: ThreadActionArgs,
   ): Promise<ThreadRestoreEnvironmentResult>;
   retry(args: ThreadRetryArgs): Promise<ThreadRetryResult>;
+  experimental_retryWithProvider(
+    args: ThreadRetryWithProviderArgs,
+  ): Promise<ThreadRetryResult>;
   search(args: ThreadSearchArgs): Promise<ThreadSearchResult>;
   send(args: ThreadSendArgs): Promise<ThreadSendResult>;
   spawn(args: ThreadSpawnArgs): Promise<ThreadSpawnResult>;
@@ -902,6 +912,20 @@ function retryJson(args: ThreadRetryArgs): RetryTurnRequest {
     turnRequestId: args.turnRequestId ?? null,
     sendAt: args.sendAt ?? null,
     reason: args.reason ?? DEFAULT_TURN_RETRY_REASON,
+  };
+}
+
+function retryWithProviderJson(
+  args: ThreadRetryWithProviderArgs,
+): RetryTurnRequest {
+  return {
+    ...retryJson(args),
+    providerId: args.providerId,
+    model: args.model,
+    ...(args.reasoningLevel === undefined
+      ? {}
+      : { reasoningLevel: args.reasoningLevel }),
+    handoffContext: args.handoffContext,
   };
 }
 
@@ -1710,6 +1734,14 @@ export function createThreadsArea(args: CreateSdkAreaArgs): ThreadsArea {
         transport.api.v1.threads[":id"].retry.$post({
           param: { id: input.threadId },
           json: retryJson(input),
+        }),
+      );
+    },
+    async experimental_retryWithProvider(input) {
+      return transport.readJson(
+        transport.api.v1.threads[":id"].retry.$post({
+          param: { id: input.threadId },
+          json: retryWithProviderJson(input),
         }),
       );
     },
